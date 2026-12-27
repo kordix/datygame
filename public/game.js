@@ -73,13 +73,26 @@ function multiplayer(vm) {
         }
     }
 
-    function request(extra) {
-        return fetch('game.php', {
+    async function request(extra) {
+        const response = await fetch('game.php', {
             method: 'POST', keepalive: !!extra.leave,
             headers: {'Content-Type': 'application/json', 'X-Daty': 'game'},
             signal: AbortSignal.timeout?.(6000),
             body: JSON.stringify({id, match, version: vm.board?.version, ...extra})
         });
+        if (response.status === 503) {
+            const data = await response.json().catch(() => null);
+            const messages = {
+                directory: 'PHP nie może utworzyć prywatnego katalogu sesji',
+                open: 'PHP nie może otworzyć multiplayer.json do zapisu',
+                lock: 'PHP nie może zablokować pliku sesji',
+                read: 'PHP nie może odczytać pliku sesji',
+                write: 'PHP nie może zapisać pliku sesji'
+            };
+            const reason = messages[data?.storageError] || 'Serwer niedostępny, brak szczegółów z game.php';
+            throw new Error('HTTP 503 · ' + reason);
+        }
+        return response;
     }
 
     async function sync(index) {
@@ -176,12 +189,31 @@ function multiplayer(vm) {
 let session;
 Vue.createApp({
     data: () => ({
-        board: null, multi: false, ready: false, saving: false, resetting: false, side: 0, status: ''
+        notice: '', board: null, multi: false, ready: false, saving: false, resetting: false, side: 0, status: ''
     }),
     computed: {
+        score() {
+            return this.board && [...this.board.skuchy, this.board.endgame];
+        },
+        result() {
+            if (!this.board?.activedata) return 'Wszystkie daty ułożone!';
+            return this.board.activegracz === this.side ? 'Masz 6 skuch. Przegrywasz.' : 'Rywal ma 6 skuch. Wygrywasz!';
+        },
         canPlay() {
             return this.ready && !this.saving && this.board && !this.board.endgame &&
                 this.board.activegracz === this.side;
+        }
+    },
+    watch: {
+        score(next, prev) {
+            const popup = this.$refs.popup;
+            if (!next) return popup.close();
+            const p = this.board.skuchy.findIndex((n,i) => prev && n > prev[i]);
+            if (p >= 0 || (this.board.endgame && !prev?.[prev.length-1])) {
+                this.notice = (p === this.side ? 'Spróbuj w innym miejscu.' : 'Rywal pomylił się.') +
+                    ' Skuchy: ' + next[p] + '/6';
+                if (!popup.open) popup.showModal();
+            }
         }
     },
     mounted() {
@@ -192,6 +224,13 @@ Vue.createApp({
         });
     },
     methods: {
+        picture({art}) {
+            if (art == null) return {};
+            return {
+                backgroundImage: 'url(deck' + Math.floor(art/16) + '.jpg)',
+                backgroundPosition: (art%4 * 100/3) + '% ' + (Math.floor(art/4)%4 * 100/3) + '%'
+            };
+        },
         join() {
             this.multi = true;
             this.ready = this.saving = false;
@@ -213,8 +252,8 @@ Vue.createApp({
                 if (!response.ok || !(await response.json()).reset) throw new Error();
                 session = null;
                 await this.solo('Sesja wyczyszczona. Możesz rozpocząć nową grę.');
-            } catch {
-                this.status = 'Nie potwierdzono resetu. Sprawdź połączenie z PHP i spróbuj ponownie.';
+            } catch (error) {
+                this.status = 'Nie potwierdzono resetu. ' + error.message;
             } finally {
                 this.resetting = false;
             }

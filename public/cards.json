@@ -1,130 +1,162 @@
 [
   {
     "opis": "polacy pod grunwadlem odkrywaja przepis na bimber od krzyzakow",
-    "rok": 1410
+    "rok": 1410,
+    "art": 0
   },
   {
     "opis": "wpierdol arabom w Wiedniu",
-    "rok": 1683
+    "rok": 1683,
+    "art": 1
   },
   {
     "opis": "Narodziny Jamesa Cook",
-    "rok": 1728
+    "rok": 1728,
+    "art": 2
   },
   {
     "opis": "Narodziny Katarzyny Wielkiej",
-    "rok": 1729
+    "rok": 1729,
+    "art": 3
   },
   {
     "opis": "Narodziny Jamesa Watta",
-    "rok": 1736
+    "rok": 1736,
+    "art": 4
   },
   {
     "opis": "Narodziny Alessandro Volty",
-    "rok": 1745
+    "rok": 1745,
+    "art": 5
   },
   {
     "opis": "Narodziny Tadeusza Kościuszko",
-    "rok": 1746
+    "rok": 1746,
+    "art": 6
   },
   {
     "opis": "August poniatowski za dostep do cipy sprzedaje kraj",
-    "rok": 1772
+    "rok": 1772,
+    "art": 7
   },
   {
     "opis": "Śmierć Jamesa Cook",
-    "rok": 1779
+    "rok": 1779,
+    "art": 8
   },
   {
     "opis": "Śmierć Katarzyny Wielkiej",
-    "rok": 1796
+    "rok": 1796,
+    "art": 9
   },
   {
     "opis": "Pierwsza lokomotywa Trevithick",
-    "rok": 1802
+    "rok": 1802,
+    "art": 10
   },
   {
     "opis": "Narodziny Napoleona III",
-    "rok": 1808
+    "rok": 1808,
+    "art": 11
   },
   {
     "opis": "Bitwa pod Waterloo",
-    "rok": 1815
+    "rok": 1815,
+    "art": 12
   },
   {
     "opis": "Narodziny królowej Wiktorii ",
-    "rok": 1819.5
+    "rok": 1819.5,
+    "art": 13
   },
   {
     "opis": "Śmierć Jamesa Watta",
-    "rok": 1819.8
+    "rok": 1819.8,
+    "art": 14
   },
   {
     "opis": "Pierwsza żarówka Warren de la Rue",
-    "rok": 1820
+    "rok": 1820,
+    "art": 15
   },
   {
     "opis": "Śmierć Napoleona Bonaparte",
-    "rok": 1821
+    "rok": 1821,
+    "art": 16
   },
   {
     "opis": "Śmierć Alessandro Volty",
-    "rok": 1827
+    "rok": 1827,
+    "art": 17
   },
   {
     "opis": "Lokomotywa Stephensona (rakieta)",
-    "rok": 1829
+    "rok": 1829,
+    "art": 18
   },
   {
     "opis": "Koronacja Napoleona III",
-    "rok": 1852
+    "rok": 1852,
+    "art": 19
   },
   {
     "opis": "Narodziny cesarza Wilhelma ",
-    "rok": 1859
+    "rok": 1859,
+    "art": 20
   },
   {
     "opis": "Śmierć Napoleona III",
-    "rok": 1873
+    "rok": 1873,
+    "art": 21
   },
   {
     "opis": "Narodziny Churchilla ",
-    "rok": 1874
+    "rok": 1874,
+    "art": 22
   },
   {
     "opis": "Narodziny Einsteina",
-    "rok": 1879
+    "rok": 1879,
+    "art": 23
   },
   {
     "opis": "Edison patentuje żarówkę",
-    "rok": 1880
+    "rok": 1880,
+    "art": 30
   },
   {
     "opis": "Samochód Carla Benza",
-    "rok": 1886
+    "rok": 1886,
+    "art": 28
   },
   {
     "opis": "Śmierć Bismarcka",
-    "rok": 1898
+    "rok": 1898,
+    "art": 24
   },
   {
     "opis": "Śmierć cesarza Wilhelma ",
-    "rok": 1941
+    "rok": 1941,
+    "art": 25
   },
   {
     "opis": "Śmierć królowej Wiktorii ",
-    "rok": 1901
+    "rok": 1901,
+    "art": 26
   },
   {
     "opis": "Wynalezienie Penicyliny",
-    "rok": 1928
+    "rok": 1928,
+    "art": 27
   },
   {
     "opis": "Śmierć Einsteina",
-    "rok": 1955
+    "rok": 1955,
+    "art": 29
   },
   {
     "opis": "Śmierć Churchilla",
-    "rok": 1965
+    "rok": 1965,
+    "art": 31
   }
 ]

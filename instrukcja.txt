@@ -1,0 +1,1 @@
+Trzeba utworzyć plik multiplayer.json i signal.json (są w .gitignore)

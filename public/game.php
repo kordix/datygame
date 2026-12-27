@@ -10,9 +10,32 @@ $request = json_decode(file_get_contents('php://input', false, null, 0, 65537), 
 $id = $request['id'] ?? '';
 if (!is_string($id) || !preg_match('/^[a-f0-9]{32}$/D', $id)) failRequest(400);
 
-$file = fopen(dirname(__DIR__) . '/multiplayer.json', 'c+');
-if (!$file || !flock($file, LOCK_EX)) failRequest(503);
-$room = json_decode(stream_get_contents($file), true);
+function storageFailure($stage) {
+    $detail = error_get_last()['message'] ?? 'operation failed';
+    error_log("Daty multiplayer ($stage): $detail");
+    http_response_code(503);
+    echo json_encode(['storageError' => $stage]);
+    exit;
+}
+
+// Use a single location for all requests, even if a lock or write fails.
+$dir = getenv('DATY_STATE_DIR');
+if (!$dir) {
+    $dir = dirname(__DIR__);
+    $path = $dir . '/multiplayer.json';
+    if (!@is_writable(@file_exists($path) ? $path : $dir)) {
+        $dir = sys_get_temp_dir() . '/daty-' . substr(hash('sha256', __DIR__), 0, 24);
+        if (!@is_dir($dir) && !@mkdir($dir, 0700) && !@is_dir($dir)) storageFailure('directory');
+        if (is_link($dir) || (DIRECTORY_SEPARATOR === '/' &&
+            ((fileperms($dir) & 0077) || !is_writable($dir)))) storageFailure('directory');
+    }
+}
+$file = @fopen($dir . '/multiplayer.json', 'c+');
+if (!$file) storageFailure('open');
+if (!@flock($file, LOCK_EX)) storageFailure('lock');
+$contents = @stream_get_contents($file);
+if ($contents === false) storageFailure('read');
+$room = json_decode($contents, true);
 if (!is_array($room['players'] ?? null)) $room = ['players' => []];
 $players = &$room['players'];
 $now = time();
@@ -85,7 +108,7 @@ if (count($players) === 2 && isset($players[$id])) {
     }
 }
 $encoded = json_encode($room, JSON_THROW_ON_ERROR);
-rewind($file);
-if (fwrite($file, $encoded) !== strlen($encoded) || !ftruncate($file, strlen($encoded))) failRequest(503);
+if (!@rewind($file) || @fwrite($file, $encoded) !== strlen($encoded) ||
+    !@ftruncate($file, strlen($encoded)) || !@fflush($file)) storageFailure('write');
 fclose($file);
 echo json_encode($result);

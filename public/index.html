@@ -6,87 +6,58 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Daty</title>
     <link rel="icon" href="data:;base64,=">
-    <style>
-        body {
-            font-family: Arial
-        }
-
-        .card {
-            width: 130px;
-            height: 200px;
-            border: 1px black solid;
-            padding: 5px;
-            border-radius: 10px;
-            margin: 5px;
-
-        }
-
-        .cardpotent {
-              display:flex;
-            width: 25px;
-            margin-top:5px;
-            /* padding:5px; */
-            height: 200px;
-            border: 1px black solid;
-            border-radius: 5px;
-            opacity: 0.2;
-            justify-content:center;
-            align-items:center;
-        }
-
-        .cardpotent:enabled:hover {
-            background:green;
-            /* content:'+';
-            display:flex;
-            width: 130px;
-            height: 200px;
-            border: 1px black solid;
-            padding: 5px;
-            border-radius: 10px;
-            margin: 5px;
-            opacity:0.4;
-            justify-content:center;
-            align-items:center; */
-
-        }
-        [v-cloak] {display:none}
-        body {margin:24px;color:#183346}
-        nav {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-        nav button {padding:10px 15px;border:0;border-radius:8px;background:#156757;color:white;cursor:pointer}
-        .cardpotent:enabled {cursor:pointer;opacity:.7}
-        .card {overflow-wrap:anywhere}
-    </style>
+    <link rel="stylesheet" href="table.css">
 </head>
-
 <body>
-
-    <div id="app" v-cloak>
-        <nav>
-            <strong>Daty</strong>
-            <button v-if="!multi" @click="join">Graj we dwoje</button>
-            <button v-else :disabled="resetting" @click="solo">Wróć do gry solo</button>
-            <button v-if="multi" :disabled="resetting" @click="resetSession">Wyczyść sesję</button>
-            <button v-if="!multi" @click="solo">Nowa gra solo</button>
-            <span role="status">{{status}}</span>
-        </nav>
-        <template v-if="board">
-            <p v-if="multi">Grasz jako gracz {{side+1}} · Skuchy gracza 1: {{board.skuchy[0]}} · Gracza 2: {{board.skuchy[1]}}</p>
-            <p v-else>Skuchy: {{board.skuchy[0]}}</p>
-            <h3 v-if="board.endgame">Koniec gry — {{board.activedata ? (multi ? 'gracz '+(board.activegracz+1)+' ma 6 skuch' : '6 skuch') : 'wszystkie daty ułożone'}}</h3>
-            <template v-else>
-                <p v-if="multi"><b>{{side === board.activegracz ? 'Twoja tura' : 'Tura drugiego gracza'}}</b></p>
-                <h3>{{board.activedata.opis}}</h3>
-            </template>
-            <div style="display:flex;flex-wrap:wrap">
-                <div v-for="(card,i) in board.datystol" style="display:flex">
-                    <div class="card"><p>{{card.opis}}</p><p>{{card.rok}}</p></div>
-                    <button class="cardpotent" v-if="i+1 < board.datystol.length"
-                        :disabled="!canPlay" @click="layCard(i)" :aria-label="'Wstaw po roku '+card.rok">+</button>
-                </div>
-            </div>
-        </template>
-    </div>
-    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
-    <script src="game.js?v=2"></script>
+<div id="app" v-cloak>
+<nav>
+<strong>✧ Daty</strong>
+<button v-if="!multi" @click="join">Graj we dwoje</button>
+<button v-else :disabled="resetting" @click="solo">Wróć do solo</button>
+<button v-if="multi" :disabled="resetting" @click="resetSession">Wyczyść sesję</button>
+<button v-else @click="solo">Nowa gra solo</button>
+</nav>
+<div role="status">{{status}} <span v-if="multi && board">· Gracz {{side+1}}</span></div>
+<template v-if="board">
+<header>
+<section v-if="!board.endgame" class="paper current">
+<i :style="picture(board.activedata)"></i>
+<div><small>{{side===board.activegracz?'Twoja tura':'Tura rywala'}}</small>
+<h1>{{board.activedata.opis}}</h1>
+<span v-if="side===board.activegracz">Wybierz + na osi czasu</span></div>
+</section>
+<h1 v-else>Koniec gry · {{result}}</h1>
+<aside>
+<div v-for="(n,p) in board.skuchy">
+{{multi?(side===p?'Ty':'Rywal')+' · ':''}}Skuchy {{n}}/6
+<div class="marks" aria-hidden="true"><b v-for="j in 6" :class="{hit:j<=n}">{{j<=n?'×':''}}</b></div>
+</div>
+</aside>
+</header>
+<h2>Oś czasu · Ułożono {{board.datystol.length-2}}</h2>
+<main>
+<template v-for="(card,i) in board.datystol" :key="card.rok">
+<article class="paper" :class="{bound:card.art==null}">
+<i v-if="card.art!=null" :style="picture(card)"></i>
+<i v-else>{{i?'✧':'☀'}}</i>
+<div><time>{{String(card.rok).replace('.',',')}}</time>
+<p>{{card.art!=null?card.opis:i?'Odległa przyszłość':'Początek osi'}}</p></div>
+</article>
+<button class="plus" v-if="i+1<board.datystol.length" :disabled="!canPlay" @click="layCard(i)" :aria-label="'Wstaw po roku '+card.rok">+</button>
+</template>
+</main>
+</template>
+<dialog ref="popup" class="paper" aria-labelledby="message">
+<template v-if="board">
+<small>Daty ✦ {{board.datystol.length-2}} ułożonych kart</small>
+<h1 id="message">{{board.endgame?'Koniec gry':'Skucha!'}}</h1>
+<p>{{board.endgame?result:notice}}</p>
+<button v-if="board.endgame && !multi" @click="$refs.popup.close();solo()">Zagraj ponownie</button>
+<button autofocus @click="$refs.popup.close()">{{board.endgame?'Zobacz planszę':'Dalej'}}</button>
+</template>
+</dialog>
+</div>
+<script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+<script src="game.js?v=4"></script>
 </body>
 </html>
