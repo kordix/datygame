@@ -12,16 +12,24 @@ if (!is_string($id) || !preg_match('/^[a-f0-9]{32}$/D', $id)) failRequest(400);
 
 $file = fopen(dirname(__DIR__) . '/multiplayer.json', 'c+');
 if (!$file || !flock($file, LOCK_EX)) failRequest(503);
-$room = json_decode(stream_get_contents($file), true) ?: ['players' => []];
+$room = json_decode(stream_get_contents($file), true);
+if (!is_array($room['players'] ?? null)) $room = ['players' => []];
 $players = &$room['players'];
 $now = time();
 foreach ($players as $key => $p) {
     if ($p['seen'] < $now - 60) unset($players[$key]);
 }
-if (!empty($request['leave'])) {
+$reset = !empty($request['reset']);
+if ($reset) {
+    // A spectator must not be able to interrupt two active players.
+    if (count($players) >= 2 && !isset($players[$id])) failRequest(409);
+    $players = [];
+} elseif (!empty($request['leave'])) {
     unset($players[$id]);
 } else {
     if (!isset($players[$id])) {
+        // Polls from an old tab must not recreate a cleared session.
+        if (empty($request['join'])) failRequest(410);
         if (count($players) >= 2) failRequest(409);
         $players[$id] = ['seen' => $now];
         if (count($players) === 2) {
@@ -39,7 +47,10 @@ if (!empty($request['leave'])) {
     }
     $players[$id]['seen'] = $now;
 }
-$result = ['count' => count($players)];
+if (count($players) < 2) {
+    unset($room['match'], $room['deck'], $room['board'], $room['signals']);
+}
+$result = ['count' => count($players), 'reset' => $reset];
 if (count($players) === 2 && isset($players[$id])) {
     $side = array_search($id, array_keys($players), true);
     $board = &$room['board'];

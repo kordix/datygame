@@ -64,7 +64,8 @@
         <nav>
             <strong>Daty</strong>
             <button v-if="!multi" @click="join">Graj we dwoje</button>
-            <button v-else @click="solo">Wróć do gry solo</button>
+            <button v-else :disabled="resetting" @click="solo">Wróć do gry solo</button>
+            <button v-if="multi" :disabled="resetting" @click="resetSession">Wyczyść sesję</button>
             <button v-if="!multi" @click="solo">Nowa gra solo</button>
             <span role="status">{{status}}</span>
         </nav>
@@ -86,6 +87,6 @@
         </template>
     </div>
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
-    <script src="game.js"></script>
+    <script src="game.js?v=2"></script>
 </body>
 </html>

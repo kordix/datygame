@@ -2,7 +2,7 @@
 function multiplayer(vm) {
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
         n => n.toString(16).padStart(2, '0')).join('');
-    let active = true, busy = false, pending = false;
+    let active = true, busy = false, pending = false, joining = true;
     let match = null, pc, channel, timer, deadline;
     let signals = [];
 
@@ -77,7 +77,7 @@ function multiplayer(vm) {
         return fetch('game.php', {
             method: 'POST', keepalive: !!extra.leave,
             headers: {'Content-Type': 'application/json', 'X-Daty': 'game'},
-            signal: AbortSignal.timeout(6000),
+            signal: AbortSignal.timeout?.(6000),
             body: JSON.stringify({id, match, version: vm.board?.version, ...extra})
         });
     }
@@ -94,8 +94,12 @@ function multiplayer(vm) {
         clearTimeout(timer);
         let delay = 1000;
         try {
-            const response = await request({index, signals: signals.splice(0)});
+            const response = await request({join: joining, index, signals: signals.splice(0)});
             if (!active) return;
+            if (response.status === 410) {
+                vm.solo('Sesja zakończona. Możesz rozpocząć nową grę.');
+                return;
+            }
             if (response.status === 409) {
                 vm.status = 'Gra zajęta (2/2). Czekam na wolne miejsce…';
                 vm.board = null;
@@ -104,9 +108,10 @@ function multiplayer(vm) {
                 match = null;
                 return;
             }
-            if (!response.ok) throw new Error(response.status);
+            if (!response.ok) throw new Error('Błąd serwera HTTP ' + response.status);
             const data = await response.json();
             if (!active) return;
+            joining = false;
             if (!data.match) {
                 closePeer();
                 match = vm.board = null;
@@ -130,10 +135,12 @@ function multiplayer(vm) {
             vm.status = 'Połączeni: 2/2 · ' + (connected() ? '🟢 WebRTC' : pc ? 'Łączenie…' : '🟡 HTTP');
             // Keep the seat alive even when nobody plays for a while.
             delay = connected() ? 15000 : pc ? 350 : 1000;
-        } catch {
+        } catch (error) {
             if (!active) return;
             vm.ready = false;
-            vm.status = '🔴 Offline · Ponawiam połączenie…';
+            const reason = error instanceof SyntaxError ? 'Nieprawidłowa odpowiedź game.php' :
+                error instanceof TypeError || error.name === 'TimeoutError' ? 'Offline' : error.message;
+            vm.status = '🔴 ' + reason + ' · Ponawiam połączenie…';
             closePeer();
         } finally {
             busy = false;
@@ -156,10 +163,11 @@ function multiplayer(vm) {
     sync();
     return {
         move: sync,
-        stop() {
+        stop(reset = false) {
             active = false;
             clearTimeout(timer);
             closePeer();
+            if (reset) return request({reset: true});
             request({leave: true}).catch(() => {});
         }
     };
@@ -168,7 +176,7 @@ function multiplayer(vm) {
 let session;
 Vue.createApp({
     data: () => ({
-        board: null, multi: false, ready: false, saving: false, side: 0, status: ''
+        board: null, multi: false, ready: false, saving: false, resetting: false, side: 0, status: ''
     }),
     computed: {
         canPlay() {
@@ -191,13 +199,33 @@ Vue.createApp({
             this.status = 'Szukam gracza…';
             session = multiplayer(this);
         },
-        async solo() {
+        async resetSession() {
+            if (!confirm('Wyczyścić sesję multiplayer? Obaj gracze stracą postęp w tej rozgrywce.')) return;
+            this.resetting = true;
+            this.ready = false;
+            this.status = 'Czyszczenie sesji…';
+            try {
+                const response = await session.stop(true);
+                if (response.status === 409) {
+                    this.status = 'Tylko uczestnik trwającej gry może ją wyczyścić.';
+                    return;
+                }
+                if (!response.ok || !(await response.json()).reset) throw new Error();
+                session = null;
+                await this.solo('Sesja wyczyszczona. Możesz rozpocząć nową grę.');
+            } catch {
+                this.status = 'Nie potwierdzono resetu. Sprawdź połączenie z PHP i spróbuj ponownie.';
+            } finally {
+                this.resetting = false;
+            }
+        },
+        async solo(message) {
             session?.stop();
             session = null;
             this.multi = this.ready = this.saving = false;
             this.side = 0;
             this.board = null;
-            this.status = 'Gra solo';
+            this.status = typeof message === 'string' ? message : 'Gra solo';
             try {
                 const [deck, datystol] = await Promise.all(['cards.json', 'bounds.json']
                     .map(async path => (await fetch(path)).json()));
