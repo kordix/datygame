@@ -1,0 +1,244 @@
+// One session per tab. Serialize requests so a late reply cannot undo a move.
+function multiplayer(vm) {
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+        n => n.toString(16).padStart(2, '0')).join('');
+    let active = true, busy = false, pending = false;
+    let match = null, pc, channel, timer, deadline;
+    let signals = [];
+
+    function closePeer() {
+        clearTimeout(deadline);
+        const old = pc;
+        pc = channel = null;
+        signals = [];
+        old?.close();
+    }
+
+    function connected() {
+        return channel?.readyState === 'open';
+    }
+
+    function schedule(delay) {
+        clearTimeout(timer);
+        if (active) timer = setTimeout(() => sync(), delay);
+    }
+
+    function fallback() {
+        closePeer();
+        schedule(0);
+    }
+
+    function bind(dc) {
+        channel = dc;
+        dc.onopen = () => {
+            if (channel !== dc) return;
+            clearTimeout(deadline);
+            sync();
+        };
+        dc.onmessage = () => { if (channel === dc) sync(); };
+        dc.onclose = () => { if (channel === dc) fallback(); };
+    }
+
+    async function negotiate(messages, start) {
+        if (start && window.RTCPeerConnection) {
+            const current = pc = new RTCPeerConnection({
+                iceServers: [{urls: 'stun:stun.l.google.com:19302'}]
+            });
+            deadline = setTimeout(fallback, 5000);
+            current.onicecandidate = ({candidate}) => {
+                if (candidate && pc === current && !connected()) {
+                    signals.push({ice: candidate.toJSON()});
+                    schedule(0);
+                }
+            };
+            current.onconnectionstatechange = () => {
+                if (pc === current && ['failed', 'disconnected'].includes(current.connectionState)) fallback();
+            };
+            current.ondatachannel = e => { if (pc === current) bind(e.channel); };
+            if (vm.side === 0) {
+                bind(current.createDataChannel('daty'));
+                await current.setLocalDescription(await current.createOffer());
+                signals.unshift({description: current.localDescription.toJSON()});
+            }
+        }
+        for (const {description, ice} of messages) {
+            if (!pc || connected()) break;
+            if (description) {
+                await pc.setRemoteDescription(description);
+                if (description.type === 'offer') {
+                    await pc.setLocalDescription(await pc.createAnswer());
+                    signals.unshift({description: pc.localDescription.toJSON()});
+                }
+            } else if (ice) await pc.addIceCandidate(ice);
+        }
+    }
+
+    function request(extra) {
+        return fetch('game.php', {
+            method: 'POST', keepalive: !!extra.leave,
+            headers: {'Content-Type': 'application/json', 'X-Daty': 'game'},
+            signal: AbortSignal.timeout(6000),
+            body: JSON.stringify({id, match, version: vm.board?.version, ...extra})
+        });
+    }
+
+    async function sync(index) {
+        if (!active) return;
+        if (busy) {
+            // A click can coincide with a presence check.
+            if (index !== undefined) queuedMove = {index, match, version: vm.board.version};
+            pending = true;
+            return;
+        }
+        busy = true;
+        clearTimeout(timer);
+        let delay = 1000;
+        try {
+            const response = await request({index, signals: signals.splice(0)});
+            if (!active) return;
+            if (response.status === 409) {
+                vm.status = 'Gra zajęta (2/2). Czekam na wolne miejsce…';
+                vm.board = null;
+                vm.ready = false;
+                closePeer();
+                match = null;
+                return;
+            }
+            if (!response.ok) throw new Error(response.status);
+            const data = await response.json();
+            if (!active) return;
+            if (!data.match) {
+                closePeer();
+                match = vm.board = null;
+                vm.ready = false;
+                vm.status = 'Połączeni: 1/2 · Czekam na drugiego gracza…';
+                return;
+            }
+            const start = match !== data.match;
+            if (start) closePeer();
+            match = data.match;
+            vm.side = data.side;
+            if (data.board) vm.board = data.board;
+            try {
+                await negotiate(data.signals, start);
+                if (connected() && index !== undefined) channel.send('load');
+            } catch {
+                closePeer();
+            }
+            if (!active) return;
+            vm.ready = true;
+            vm.status = 'Połączeni: 2/2 · ' + (connected() ? '🟢 WebRTC' : pc ? 'Łączenie…' : '🟡 HTTP');
+            // Keep the seat alive even when nobody plays for a while.
+            delay = connected() ? 15000 : pc ? 350 : 1000;
+        } catch {
+            if (!active) return;
+            vm.ready = false;
+            vm.status = '🔴 Offline · Ponawiam połączenie…';
+            closePeer();
+        } finally {
+            busy = false;
+            if (active) {
+                const move = queuedMove;
+                queuedMove = null;
+                vm.saving = false;
+                if (move && vm.canPlay && move.match === match && move.version === vm.board.version) {
+                    vm.saving = true;
+                    sync(move.index);
+                } else {
+                    schedule(pending || signals.length ? 0 : delay);
+                }
+                pending = false;
+            }
+        }
+    }
+
+    let queuedMove = null;
+    sync();
+    return {
+        move: sync,
+        stop() {
+            active = false;
+            clearTimeout(timer);
+            closePeer();
+            request({leave: true}).catch(() => {});
+        }
+    };
+}
+
+let session;
+Vue.createApp({
+    data: () => ({
+        board: null, multi: false, ready: false, saving: false, side: 0, status: ''
+    }),
+    computed: {
+        canPlay() {
+            return this.ready && !this.saving && this.board && !this.board.endgame &&
+                this.board.activegracz === this.side;
+        }
+    },
+    mounted() {
+        this.solo();
+        window.addEventListener('pagehide', () => session?.stop());
+        window.addEventListener('pageshow', event => {
+            if (event.persisted && this.multi) this.join();
+        });
+    },
+    methods: {
+        join() {
+            this.multi = true;
+            this.ready = this.saving = false;
+            this.board = null;
+            this.status = 'Szukam gracza…';
+            session = multiplayer(this);
+        },
+        async solo() {
+            session?.stop();
+            session = null;
+            this.multi = this.ready = this.saving = false;
+            this.side = 0;
+            this.board = null;
+            this.status = 'Gra solo';
+            try {
+                const [deck, datystol] = await Promise.all(['cards.json', 'bounds.json']
+                    .map(async path => (await fetch(path)).json()));
+                if (this.multi) return;
+                this.board = {deck, datystol, activegracz: 0, skuchy: [0], endgame: false};
+                this.draw();
+                this.ready = true;
+            } catch {
+                if (!this.multi) this.status = 'Nie udało się wczytać kart.';
+            }
+        },
+        draw() {
+            const deck = this.board.deck;
+            this.board.activedata = deck.splice(Math.floor(Math.random() * deck.length), 1)[0];
+            this.board.endgame = !this.board.activedata;
+        },
+        layCard(index) {
+            if (!this.canPlay) return;
+            if (this.multi) {
+                this.saving = true;
+                session.move(index);
+                return;
+            }
+            const {datystol, activedata, skuchy} = this.board;
+            if (datystol[index].rok < activedata.rok && activedata.rok < datystol[index+1].rok) {
+                datystol.splice(index+1, 0, activedata);
+                this.draw();
+                // Preserve the original solo save format, separate from multiplayer.
+                const {deck, ...state} = this.board;
+                fetch('api/save.php', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({...state, daty: deck, gracze: [{color: 'red'}], activeindex: 0})
+                }).then(response => {
+                    if (!response.ok) throw new Error(response.status);
+                }).catch(() => {
+                    if (!this.multi) this.status = 'Gra solo · Nie udało się zapisać gry';
+                });
+            } else {
+                this.board.endgame = ++skuchy[0] > 5;
+            }
+        }
+    }
+}).mount('#app');
