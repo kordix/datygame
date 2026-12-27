@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Czat WebRTC</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #edf3f6; color: #172941; font: 16px system-ui; display: grid; place-items: center; min-height: 100dvh }
+  main { width: min(94vw, 560px); height: min(94dvh, 680px); background: white; border-radius: 20px; box-shadow: 0 12px 48px #16375314; display: flex; flex-direction: column }
+  header, form { padding: 20px }
+  h1 { margin: 0 0 6px; font-size: 22px }
+  #status { font-size: 14px; color: #596779 }
+  #status.online { color: #067258 }
+  #chat { flex: 1; overflow: auto; padding: 18px; background: #f7fafc }
+  p { width: fit-content; max-width: 85%; padding: 10px 15px; border-radius: 16px; background: #e4ecf3; margin: 0 0 8px; overflow-wrap: anywhere; white-space: pre-wrap }
+  .mine, button { margin-left: auto; background: #07695e; color: white }
+  form { display: flex; gap: 8px }
+  input, button { font: inherit; border-radius: 12px; padding: 12px; border: 1px solid #cedae3 }
+  input { flex: 1; min-width: 0 }
+  button { cursor: pointer; border: 0 }
+  button:disabled { opacity: .5; cursor: default }
+</style>
+<main>
+  <header>
+    <h1>Czat WebRTC</h1>
+    <div id="status" role="status">Otwórz ten sam adres w drugiej przeglądarce.</div>
+  </header>
+  <section id="chat" role="log" aria-label="Wiadomości"></section>
+  <form>
+    <input aria-label="Wiadomość" placeholder="Napisz wiadomość…" maxlength="4000" autocomplete="off" required>
+    <button disabled>Wyślij</button>
+  </form>
+</main>
+<script>
+  const statusLine = document.querySelector('#status');
+  const chat = document.querySelector('#chat');
+  const input = document.querySelector('input');
+  const button = document.querySelector('button');
+
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    byte => byte.toString(16).padStart(2, '0')).join('');
+  let peer, remote, channel, timer;
+  let outgoing = [];
+  let active = true;
+
+  function exchange(leave = false) {
+    return fetch('signal.php', {
+      method: 'POST', keepalive: leave,
+      headers: { 'Content-Type': 'application/json', 'X-Chat': 'webrtc' },
+      body: JSON.stringify({ id, peer: remote, messages: outgoing.splice(0), leave })
+    });
+  }
+
+  function reset() {
+    const old = peer;
+    peer = remote = channel = null;
+    outgoing = [];
+    old?.close();
+    button.disabled = true;
+    statusLine.className = '';
+    statusLine.textContent = 'Otwórz ten sam adres w drugiej przeglądarce.';
+  }
+
+  function display(text, mine = false) {
+    const bubble = document.createElement('p');
+    bubble.textContent = text;
+    if (mine) bubble.className = 'mine';
+    chat.append(bubble);
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  function bindChannel(dc) {
+    channel = dc;
+    dc.onopen = () => {
+      if (dc !== channel) return;
+      statusLine.textContent = '● Połączono przez WebRTC';
+      statusLine.className = 'online';
+      button.disabled = false;
+    };
+    dc.onmessage = event => display(event.data);
+    dc.onclose = () => { if (dc === channel) restart(); };
+  }
+
+
+  function restart() {
+    reset();
+    clearTimeout(timer);
+    if (active) timer = setTimeout(poll, 800);
+  }
+
+  async function connect(other) {
+    reset();
+    if (!other) return;
+    remote = other;
+    statusLine.textContent = 'Łączenie…';
+    const pc = peer = new RTCPeerConnection({
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+    });
+    pc.ondatachannel = event => {
+      if (pc === peer) bindChannel(event.channel);
+    };
+    pc.onicecandidate = ({ candidate }) => {
+      if (pc === peer && candidate) outgoing.push({ ice: candidate.toJSON() });
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc === peer && pc.connectionState === 'failed') restart();
+    };
+    if (id < remote) {
+      bindChannel(pc.createDataChannel('chat'));
+      await pc.setLocalDescription(await pc.createOffer());
+      outgoing.unshift({ description: pc.localDescription.toJSON() });
+    }
+  }
+
+  async function poll() {
+    if (!active || channel?.readyState === 'open') return;
+    try {
+      const response = await exchange();
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const result = await response.json();
+      if (!active || channel?.readyState === 'open') return;
+      if (remote !== result.peer) await connect(result.peer);
+      for (const { description, ice } of result.messages) {
+        if (description) {
+          await peer.setRemoteDescription(description);
+          if (description.type === 'offer') {
+            await peer.setLocalDescription(await peer.createAnswer());
+            outgoing.unshift({ description: peer.localDescription.toJSON() });
+          }
+        } else if (ice) {
+          await peer.addIceCandidate(ice);
+        }
+      }
+      timer = setTimeout(poll, outgoing.length ? 0 : remote ? 350 : 1000);
+    } catch (error) {
+      console.error(error);
+      reset();
+      statusLine.textContent = 'Błąd połączenia. Ponawiam próbę…';
+      try { await exchange(true); } catch {}
+      if (active) timer = setTimeout(poll, 2500);
+    }
+  }
+
+  document.querySelector('form').onsubmit = event => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!text || channel?.readyState !== 'open') return;
+    channel.send(text);
+    display(text, true);
+    input.value = '';
+    input.focus();
+  };
+
+  window.addEventListener('pagehide', () => {
+    active = false;
+    clearTimeout(timer);
+    exchange(true).catch(() => {});
+    reset();
+  });
+  window.addEventListener('pageshow', () => {
+    active = true;
+    poll();
+  });
+</script>
+</html>
