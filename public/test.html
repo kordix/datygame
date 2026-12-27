@@ -9,6 +9,7 @@
   main { width: min(94vw, 560px); height: min(94dvh, 680px); background: white; border-radius: 20px; box-shadow: 0 12px 48px #16375314; display: flex; flex-direction: column }
   header, form { padding: 20px }
   h1 { margin: 0 0 6px; font-size: 22px }
+  #count { float: right; padding: 5px 10px; border-radius: 14px; background: #e4ecf3; font-size: 14px }
   #status { font-size: 14px; color: #596779 }
   #status.online { color: #067258 }
   #chat { flex: 1; overflow: auto; padding: 18px; background: #f7fafc }
@@ -22,6 +23,7 @@
 </style>
 <main>
   <header>
+    <span id="count" role="status">Połączeni: 1/2</span>
     <h1>Czat WebRTC</h1>
     <div id="status" role="status">Otwórz ten sam adres w drugiej przeglądarce.</div>
   </header>
@@ -33,6 +35,7 @@
 </main>
 <script>
   const statusLine = document.querySelector('#status');
+  const count = document.querySelector('#count');
   const chat = document.querySelector('#chat');
   const input = document.querySelector('input');
   const button = document.querySelector('button');
@@ -57,6 +60,7 @@
     outgoing = [];
     old?.close();
     button.disabled = true;
+    count.textContent = 'Połączeni: 1/2';
     statusLine.className = '';
     statusLine.textContent = 'Otwórz ten sam adres w drugiej przeglądarce.';
   }
@@ -76,6 +80,7 @@
       statusLine.textContent = '● Połączono przez WebRTC';
       statusLine.className = 'online';
       button.disabled = false;
+      count.textContent = 'Połączeni: 2/2';
     };
     dc.onmessage = event => display(event.data);
     dc.onclose = () => { if (dc === channel) restart(); };
@@ -119,7 +124,7 @@
       if (!response.ok) throw new Error('HTTP ' + response.status);
       const result = await response.json();
       if (!active || channel?.readyState === 'open') return;
-      if (remote !== result.peer) await connect(result.peer);
+      if (!result.peer || remote !== result.peer) await connect(result.peer);
       for (const { description, ice } of result.messages) {
         if (description) {
           await peer.setRemoteDescription(description);
@@ -135,6 +140,7 @@
     } catch (error) {
       console.error(error);
       reset();
+      count.textContent = 'Połączeni: 0/2';
       statusLine.textContent = 'Błąd połączenia. Ponawiam próbę…';
       try { await exchange(true); } catch {}
       if (active) timer = setTimeout(poll, 2500);
